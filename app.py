@@ -10,14 +10,60 @@ from tools import collect
 def main():
     import streamlit as st
     st.set_page_config(page_title="RepoPilot AI", page_icon="🛰️", layout="wide")
+    scheme = st.get_option("theme.base")
+    if scheme not in ("light", "dark"):
+        scheme = "light dark"
     st.markdown("""<style>
-    .block-container{max-width:1180px;padding-top:3.5rem}
-    .hero{background:linear-gradient(115deg,#0d1117,#142d45);color:white;
-    border:1px solid #334861;border-radius:14px;padding:24px;margin-bottom:18px}
-    .hero strong{font:700 30px system-ui}.hero small{color:#79e4ac;letter-spacing:2px}
-    [data-testid="stMetric"]{border:1px solid #848d974d;border-radius:12px;padding:14px}
-    button[kind="primary"]{background:#18783a;color:white;border-color:#238636}
-    </style>""", unsafe_allow_html=True)
+    .stApp {color-scheme:SCHEME}
+    .stApp [data-testid="stExpander"] summary,.stApp [data-baseweb="select"] div{color:var(--ink)}
+    .stApp [data-testid="stMarkdownContainer"] a{color:var(--accent)}
+    .stApp {
+      --paper:light-dark(#f3f6fb,#0c1422); --panel:light-dark(#ffffff,#172438);
+      --ink:light-dark(#14243b,#f1f6ff); --muted:light-dark(#445670,#c1d0e5);
+      --edge:light-dark(#74849b,#8298b6); --line:light-dark(#d3deed,#394e69);
+      --accent:light-dark(#154ca3,#95c5ff);
+      background:var(--paper);color:var(--ink)
+    }
+    .block-container{max-width:1150px;padding-top:4.3rem}
+    [data-testid="stSidebar"],[data-testid="stBottom"]>div{background:var(--panel)}
+    [data-testid="stSidebar"]{border-right:1px solid var(--line)}
+    .stApp :is(h1,h2,h3,h4,label,[data-testid="stText"],[data-testid="stMetricValue"]){
+      color:var(--ink);font-family:Inter,"Segoe UI",system-ui,sans-serif}
+    [data-testid="stText"],[data-testid="stText"] pre{
+      font:400 1.04rem/1.65 "Segoe UI",system-ui,sans-serif!important;overflow-wrap:anywhere}
+    .stApp [data-testid="stCaptionContainer"] p{color:var(--muted);font-size:.94rem;line-height:1.55}
+    .stApp label p{font-size:1rem;font-weight:600;color:var(--ink)}
+    .hero{display:flex;align-items:center;gap:22px;background:linear-gradient(110deg,#071b36,#123968);
+      color:#fff;border-radius:18px;padding:28px 32px;border:1px solid #42608a}
+    .hero strong{display:block;font:750 clamp(1.8rem,4vw,2.45rem)/1.3 system-ui;letter-spacing:-.04em}
+    .hero small{color:#86f5cf;font:700 .77rem system-ui;letter-spacing:.15em}
+    .hero svg{flex:none;color:#86f5cf}
+    [data-testid="stForm"],[data-testid="stMetric"],[data-testid="stChatMessage"],[data-testid="stExpander"] details{
+      background:var(--panel);border:1px solid var(--line);border-radius:14px;
+      box-shadow:0 3px 10px #061f4008}
+    [data-testid="stForm"]{padding:20px}
+    [data-testid="stMetric"]{padding:16px;border-top:4px solid var(--accent)}
+    .stApp [data-testid="stMetricValue"]{font-weight:700;color:var(--accent)}
+    .stApp :is([data-baseweb="base-input"],[data-baseweb="input"],[data-baseweb="select"]>div,
+      [data-testid="stChatInput"],input,textarea){
+      background:var(--panel)!important;color:var(--ink)!important;caret-color:var(--ink)}
+    .stApp :is([data-baseweb="input"],[data-baseweb="select"]>div,[data-testid="stChatInput"]){
+      border:1px solid var(--edge)!important;border-radius:10px}
+    .stApp :is(input,textarea)::placeholder{color:var(--muted)!important;opacity:1}
+    .stApp :is([data-testid="stButton"],[data-testid="stFormSubmitButton"]) button{
+      background:#153760!important;color:white!important;border:1px solid #628bbc;
+      border-radius:10px;min-height:44px;font-weight:650}
+    .stApp [data-testid="stFormSubmitButton"] button{background:#076441!important;border-color:#399b79}
+    .stApp :is([data-testid="stButton"],[data-testid="stFormSubmitButton"]) button p{
+      color:white!important;font-weight:650;font-size:1rem}
+    .stApp :is([data-testid="stButton"],[data-testid="stFormSubmitButton"]) button:hover{
+      background:#104eaa!important}
+    .stApp :is(button:focus-visible,[data-baseweb="input"]:focus-within,[data-testid="stChatInput"]:focus-within){
+      outline:3px solid var(--accent);outline-offset:3px}
+    .stApp [data-testid="stProgress"] [role="progressbar"]>div>div{background:var(--accent)}
+    @media(max-width:700px){.hero{padding:19px}.hero svg{display:none}
+      .block-container{padding-inline:1rem}[data-testid="stForm"]{padding:14px}}
+    </style>""".replace("SCHEME", scheme), unsafe_allow_html=True)
     s = st.session_state
     for field, default in dict(chat=[], log=[], recent=[], choices=[], data=None,
                                style="Concise", report="", token="", repo="").items():
@@ -94,17 +140,22 @@ def main():
                 if st.button(item, key="recent_" + item):
                     s.url = "https://github.com/" + item
 
-    st.markdown("""<div class="hero"><small>GITHUB / REPOSITORY INTELLIGENCE</small><br>
-    <strong>RepoPilot AI</strong><br>Explore a public repository and ask how it works.</div>""",
+    st.markdown("""<div class="hero">
+    <svg width="76" height="76" viewBox="0 0 76 76" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
+    <rect x="2" y="2" width="72" height="72" rx="19" stroke-opacity=".32"/>
+    <path d="M25 26v24m0-6c0-12 26-1 26-18"/><circle cx="25" cy="21" r="5"/>
+    <circle cx="25" cy="55" r="5"/><circle cx="51" cy="21" r="5"/></svg>
+    <div><small>GITHUB REPOSITORY ANALYST</small><strong>RepoPilot AI</strong>
+    Compare languages, read the project overview and ask follow-up questions.</div></div>""",
                 unsafe_allow_html=True)
     st.caption("AI sends the repository snapshot, question and recent conversation to Gemini. Keep secrets out of chat.")
     if s.pop('reset_url', False):
         s.url = ''
     with st.form("lookup"):
-        left, right = st.columns([4, 1.5], vertical_alignment="bottom")
+        left, right = st.columns([3, 1.5], vertical_alignment="bottom")
         url = left.text_input("GitHub repository URL", placeholder="https://github.com/psf/requests", key="url")
         run = right.form_submit_button("Analyze Repository", type="primary", use_container_width=True)
-    a, b, _ = st.columns([1, 1.2, 3])
+    a, b, _ = st.columns([1, 1.2, 2])
     if a.button("New Chat", use_container_width=True):
         s.chat = []
     if b.button("Clear Analysis", use_container_width=True):
@@ -147,7 +198,7 @@ def main():
                                    [info["stars"], info["forks"], info["open_items"],
                                     len(s.data["languages"]) if "languages" in s.data else None]):
             col.metric(label, f"{val:,}" if val is not None else "—")
-        left, right = st.columns([2, 3])
+        left, right = st.columns([2, 3], border=True)
         with left:
             st.markdown("#### Languages")
             langs = s.data.get("languages", {})
