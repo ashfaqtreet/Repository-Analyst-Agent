@@ -3,14 +3,89 @@ import os
 import secrets
 import json
 from urllib.error import HTTPError, URLError
-from agent import analyze, models, generate
+import socket
+import ssl
+import time
+from urllib.request import Request, urlopen
+from agent import BASE, analyze, models
 from github_client import parse_repo
 from memory_store import memory
 from tools import collect
 
 
+def direct_generate(key, choices, prompt, log):
+    """Allow slow responses without automatically resending timed-out prompts."""
+    body = json.dumps({
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.2},
+    }).encode()
+    last = None
+    for model in choices:
+        log.append("Gemini · " + model)
+        request = Request(BASE + "/" + model + ":generateContent", data=body,
+                          headers={"Content-Type": "application/json", "x-goog-api-key": key})
+        for attempt in range(3):
+            try:
+                with urlopen(request, timeout=90) as response:
+                    data = json.load(response)
+                parts = data["candidates"][0]["content"]["parts"]
+                result = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                if result.strip():
+                    return result
+                raise KeyError("No answer")
+            except HTTPError as exc:
+                last = exc
+                log.append(f"HTTP {exc.code} · {model}")
+                if exc.code == 404:
+                    break
+                if exc.code not in (429, 503):
+                    raise
+                if attempt < 2:
+                    time.sleep(2 ** attempt)
+            except URLError as exc:
+                if attempt == 0 and isinstance(exc.reason, socket.gaierror):
+                    time.sleep(1)
+                    continue
+                raise
+    if last:
+        raise last
+    raise ValueError("No compatible model")
+
+
+def network_message(error, events):
+    stage = "Key validation" if not events else "Generation"
+    direct = any(e.startswith("Direct Gemini") for e in events)
+    seen = set()
+    while error and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, HTTPError):
+            return None
+        if isinstance(error, URLError) and isinstance(error.reason, BaseException):
+            error = error.reason
+            continue
+        if isinstance(error, socket.gaierror):
+            return stage + " · DNS lookup failed for the app server. Retry later or check the host DNS settings."
+        if isinstance(error, ssl.SSLCertVerificationError):
+            return stage + " · TLS certificate verification failed. Check the host certificate store and clock."
+        if isinstance(error, ssl.SSLError):
+            return stage + " · TLS handshake failed. Check the hosting network."
+        if isinstance(error, TimeoutError):
+            if events and not direct:
+                return "Generation timed out. Select Use Gemini directly for a 90-second timeout and retry."
+            return stage + " timed out. Retry later or try another available model."
+        if isinstance(error, ConnectionRefusedError):
+            return stage + " · Connection refused. Check outbound HTTPS access on the app host."
+        if isinstance(error, (ConnectionError, URLError)):
+            return stage + " · Connection interrupted. Retry later from the app."
+        error = error.__cause__ or error.__context__
+    return None
+
+
 def diagnostic(error, events):
     # Never display raw exceptions, request headers, or provider response bodies.
+    detail = network_message(error, events)
+    if detail:
+        return detail
     status = error.code if isinstance(error, HTTPError) else None
     if status is None:
         for event in reversed(events):
@@ -30,8 +105,6 @@ def diagnostic(error, events):
             503: "Gemini is temporarily unavailable. Retry in a few minutes.",
         }
         return f"Gemini HTTP {status} · " + advice.get(status, "Check service availability and access.")
-    if isinstance(error, (URLError, TimeoutError, ConnectionError)):
-        return "Gemini connection failed. Check the server network and retry."
     if isinstance(error, (KeyError, IndexError)):
         return "Gemini returned no usable response. Try a shorter question or another repository."
     if isinstance(error, ValueError) and not events:
@@ -58,7 +131,7 @@ def respond(key, choices, data, chat, question, style, log, direct=False):
               "never claim to have inspected source files. Answer in plain text. "
               + json.dumps(dict(repository=data, history=[(r, t[:1200]) for r, t in chat[-8:]],
                                 question=question, style=style), ensure_ascii=False))
-    return generate(key, choices, prompt, log)
+    return direct_generate(key, choices, prompt, log)
 
 
 def main():
@@ -152,7 +225,15 @@ def main():
             except Exception as exc:
                 st.error(diagnostic(exc, []))
         if s.choices:
-            st.success("Models accessible · " + s.choices[0])
+            selected = st.selectbox("Gemini model", s.choices)
+            choices = [selected] + [m for m in s.choices if m != selected]
+            if st.button("Test Gemini reply", help="Sends a short test prompt only. Uses API quota."):
+                try:
+                    with st.spinner("Testing generation…"):
+                        direct_generate(key, [selected], "Reply with OK.", [])
+                    st.success("Gemini replied successfully.")
+                except Exception as exc:
+                    st.error(diagnostic(exc, ["Direct Gemini test"]))
         else:
             st.caption("GitHub tools work without AI.")
         st.divider()
@@ -223,7 +304,7 @@ def main():
         start = len(s.log)
         try:
             with st.spinner("Reviewing repository evidence…"):
-                result = respond(key, s.choices, s.data, s.chat, question, s.style, s.log, direct)
+                result = respond(key, choices, s.data, s.chat, question, s.style, s.log, direct)
             if any(x.startswith("Direct Gemini") for x in s.log[start:]):
                 st.caption("Answered directly by Gemini. See Agent Activity for details.")
             return result
